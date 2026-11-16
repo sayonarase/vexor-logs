@@ -6,7 +6,7 @@ AutoProv: no
 
 Name:           vexor-logs
 Version:        0.1.0
-Release:        40%{?dist}
+Release:        41%{?dist}
 Summary:        Vexor Logs server-side glue (API plugin + alert evaluator)
 License:        Apache-2.0
 URL:            https://github.com/sayonarase/vexor-logs
@@ -108,6 +108,13 @@ install -Dpm 0644 %{SOURCE25} %{buildroot}/etc/polkit-1/rules.d/92-vexor-syslog-
 
 %post
 %systemd_post vexor-log-alerts-evaluator.service
+# Core component: EL's default-disable preset would leave it off after a
+# reboot. Started only on upgrade; on a fresh install vexor-setup starts it
+# once the database exists.
+systemctl enable vexor-log-alerts-evaluator.service >/dev/null 2>&1 || :
+if [ $1 -gt 1 ]; then
+    systemctl start vexor-log-alerts-evaluator.service 2>/dev/null || :
+fi
 if [ ! -f /etc/vexor/logs.env ]; then
     install -d /etc/vexor
     cp /etc/vexor/logs/logs.env.example /etc/vexor/logs.env 2>/dev/null || \
@@ -191,6 +198,10 @@ systemctl try-restart vexor-api.service 2>/dev/null || :
 /etc/polkit-1/rules.d/92-vexor-syslog-relay.rules
 
 %changelog
+* Mon Nov 16 2026 Vexor <support@vexormon.com> - 0.1.0-41
+- Enable vexor-log-alerts-evaluator in %%post (EL default-disable preset
+  left it disabled after a reboot); restart it on upgrade.
+
 * Sat Oct 31 2026 Vexor <support@vexormon.com> - 0.1.0-40
 - Drop the plugin's own GET /api/v1/modules. vexor-api has served that
   endpoint itself since 0.1.0-288 and is registered first, so the plugin

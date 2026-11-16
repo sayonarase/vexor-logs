@@ -7,7 +7,7 @@ AutoProv: no
 
 Name:           vexor-victorialogs
 Version:        %{vl_version}
-Release:        1%{?dist}
+Release:        2%{?dist}
 Summary:        VictoriaLogs daemon packaged for Vexor
 License:        ASL 2.0
 URL:            https://github.com/VictoriaMetrics/VictoriaLogs
@@ -16,6 +16,7 @@ Source1:        victorialogs.yaml
 Source2:        vexor-victorialogs.service
 Source3:        vexor-victorialogs
 Source4:        vexor-victorialogs-syslog.conf
+Source5:        80-vexor-victorialogs.preset
 BuildArch:      x86_64
 Requires:       systemd
 
@@ -42,6 +43,7 @@ install -m 0644 %{SOURCE1} %{buildroot}/etc/vexor/logs/victorialogs.yaml
 install -m 0644 %{SOURCE2} %{buildroot}/usr/lib/systemd/system/vexor-victorialogs.service
 install -d %{buildroot}/usr/lib/systemd/system/vexor-victorialogs.service.d
 install -m 0644 %{SOURCE4} %{buildroot}/usr/lib/systemd/system/vexor-victorialogs.service.d/vexor-syslog.conf
+install -Dpm 0644 %{SOURCE5} %{buildroot}/usr/lib/systemd/system-preset/80-vexor-victorialogs.preset
 
 %pre
 getent group vexor >/dev/null || groupadd -r vexor
@@ -56,7 +58,13 @@ if [ -f /etc/vexor/logs.env ] && ! grep -q '^VEXOR_LOGS_RETENTION_DAYS=' /etc/ve
     echo 'VEXOR_LOGS_RETENTION_DAYS=90' >> /etc/vexor/logs.env
 fi
 systemctl daemon-reload || :
+# VictoriaLogs is a core component (log search, log alerts, SQL snapshots).
+# EL's 99-default-disable preset leaves it disabled after %%systemd_post, so
+# without this it only ran when vexor-setup started it and never came back
+# after a reboot. Enabling on upgrade too heals installs already affected.
+systemctl enable vexor-victorialogs.service >/dev/null 2>&1 || :
 systemctl try-restart vexor-victorialogs.service 2>/dev/null || :
+systemctl start vexor-victorialogs.service 2>/dev/null || :
 
 %preun
 %systemd_preun vexor-victorialogs.service
@@ -71,10 +79,15 @@ systemctl try-restart vexor-victorialogs.service 2>/dev/null || :
 /usr/lib/systemd/system/vexor-victorialogs.service
 %dir /usr/lib/systemd/system/vexor-victorialogs.service.d
 /usr/lib/systemd/system/vexor-victorialogs.service.d/vexor-syslog.conf
+/usr/lib/systemd/system-preset/80-vexor-victorialogs.preset
 %dir %attr(0750,vexor,vexor) /var/lib/vexor/victorialogs
 %dir /etc/vexor/logs
 
 %changelog
+* Mon Nov 16 2026 Vexor <build@vexormon.com> - 1.53.0-2
+- Enable and start the service on install and upgrade, and ship a systemd
+  preset. EL's default-disable preset left it disabled, so it did not come
+  back after a reboot (log search and SQL snapshots then failed with 503).
 * Tue Oct 06 2026 Vexor <build@vexormon.com> - 1.53.0-1
 - Update VictoriaLogs to v1.53.0.
 - SECURITY: upstream Go builder bumped 1.26.5 -> 1.27.1.

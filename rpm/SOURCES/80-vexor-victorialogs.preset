@@ -1,0 +1,3 @@
+# VictoriaLogs is a core Vexor component; keep it enabled (EL presets
+# disable unknown units by default).
+enable vexor-victorialogs.service

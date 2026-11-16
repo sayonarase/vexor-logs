@@ -6,7 +6,7 @@ AutoProv: no
 
 Name:           vexor-vector
 Version:        0.60.0
-Release:        1%{?dist}
+Release:        2%{?dist}
 Summary:        Vector agent packaged with Vexor Logs defaults
 License:        MPL-2.0
 URL:            https://vector.dev/
@@ -40,6 +40,12 @@ install -m 0644 %{SOURCE3} %{buildroot}/etc/vexor/logs.env.example
 
 %post
 %systemd_post vexor-vector.service
+# EL's default-disable preset leaves the unit off. Enable it on a fresh
+# install unless fluent-bit is already the chosen shipper; upgrades keep
+# whatever the operator picked.
+if [ $1 -eq 1 ] && ! systemctl is-enabled -q vexor-fluentbit.service 2>/dev/null; then
+    systemctl enable vexor-vector.service >/dev/null 2>&1 || :
+fi
 if [ ! -f /etc/vexor/logs.env ]; then
     cp /etc/vexor/logs.env.example /etc/vexor/logs.env
 fi
@@ -103,6 +109,10 @@ fi
 /usr/lib/systemd/system/vexor-vector.service
 
 %changelog
+* Mon Nov 16 2026 Vexor <ops@vexormon.com> - 0.60.0-2
+- Enable vexor-vector on fresh install unless vexor-fluentbit is already
+  enabled, so the shipper comes back after a reboot.
+
 * Mon Oct 26 2026 Vexor <ops@vexormon.com> - 0.60.0-1
 - Update bundled Vector from 0.58.0 to 0.60.0. Closes the memory-exhaustion
   issues fixed in 0.59 (chunked_gelf decoder) and 0.60 (sample transform), and
