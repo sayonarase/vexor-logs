@@ -5,8 +5,8 @@ AutoReq: no
 AutoProv: no
 
 Name:           vexor-vector
-Version:        0.60.0
-Release:        2%{?dist}
+Version:        0.62.0
+Release:        1%{?dist}
 Summary:        Vector agent packaged with Vexor Logs defaults
 License:        MPL-2.0
 URL:            https://vector.dev/
@@ -109,6 +109,13 @@ fi
 /usr/lib/systemd/system/vexor-vector.service
 
 %changelog
+* Mon Nov 16 2026 Vexor <build@vexormon.com> - 0.62.0-1
+- Update Vector to 0.62.0. Brings the 0.61 security fixes (rustls-webpki
+  RUSTSEC-2026-0382, Mozilla CA store update). Reviewed the 0.61/0.62 breaking
+  changes: our loki sink endpoint has an explicit http:// scheme and env
+  interpolation is only used in a string value, so vector.toml is unchanged.
+  Tarball sha256 checked against upstream SHA256SUMS.
+
 * Mon Nov 16 2026 Vexor <ops@vexormon.com> - 0.60.0-2
 - Enable vexor-vector on fresh install unless vexor-fluentbit is already
   enabled, so the shipper comes back after a reboot.
