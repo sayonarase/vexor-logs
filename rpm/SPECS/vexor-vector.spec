@@ -5,7 +5,7 @@ AutoReq: no
 AutoProv: no
 
 Name:           vexor-vector
-Version:        0.62.0
+Version:        0.63.0
 Release:        1%{?dist}
 Summary:        Vector agent packaged with Vexor Logs defaults
 License:        MPL-2.0
@@ -109,6 +109,13 @@ fi
 /usr/lib/systemd/system/vexor-vector.service
 
 %changelog
+* Fri Dec 04 2026 Vexor <build@vexormon.com> - 0.63.0-1
+- Update Vector to 0.63.0 (vexor-rpm#31). The security change only touches the
+  kubernetes_logs CA handling and the breaking change only VRL on metric
+  events; neither is used here. The HTTP sink now caps connection setup at
+  65 s and enables TCP keepalive, so a stuck TLS handshake no longer hangs
+  log shipping. Tarball sha256 checked against upstream SHA256SUMS.
+
 * Mon Nov 16 2026 Vexor <build@vexormon.com> - 0.62.0-1
 - Update Vector to 0.62.0. Brings the 0.61 security fixes (rustls-webpki
   RUSTSEC-2026-0382, Mozilla CA store update). Reviewed the 0.61/0.62 breaking

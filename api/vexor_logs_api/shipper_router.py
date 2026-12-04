@@ -246,13 +246,13 @@ def _ssh_run(host: str, port: int, user: str,
 # $VectorSha256 and $NssmSha256 in scripts/install-windows-agent.ps1; CI
 # compares them.
 # ---------------------------------------------------------------------------
-VECTOR_WIN_VERSION = "0.62.0"
+VECTOR_WIN_VERSION = "0.63.0"
 _VECTOR_WIN_ZIP = f"vector-{VECTOR_WIN_VERSION}-x86_64-pc-windows-msvc.zip"
 _WIN_PACKAGES = (
     (
         _VECTOR_WIN_ZIP,
         f"https://github.com/vectordotdev/vector/releases/download/v{VECTOR_WIN_VERSION}/{_VECTOR_WIN_ZIP}",
-        "163b4d0982e2055a4637f3ea10ce83e1c7bad0330d86827a1194cb3907dd7d6d",
+        "f424d0f40a951020b962e6a401775c16ebef79a97f5516e96d63ab122c8857d4",
     ),
     (
         "nssm-2.24.zip",
