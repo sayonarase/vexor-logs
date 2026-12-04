@@ -12,6 +12,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import secrets
 import shlex
 import shutil
@@ -26,7 +27,7 @@ from pathlib import Path
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 try:
     from app.services.auth import require_admin  # type: ignore
@@ -105,6 +106,9 @@ def _ingest_token() -> str:
     return ""
 
 
+_URL_RE = re.compile(r"^https?://([A-Za-z0-9.\-]+|\[[0-9A-Fa-f:]+\])(:\d{1,5})?(/[A-Za-z0-9._~\-/]*)?$")
+
+
 class DeployIn(BaseModel):
     host: str
     # "winrm" is kept for older clients and only returns manual instructions.
@@ -115,6 +119,18 @@ class DeployIn(BaseModel):
     agent: Literal["vector", "fluentbit"] = "vector"
     vexor_url: Optional[str] = None
     token: str = ""
+
+    @field_validator("vexor_url")
+    @classmethod
+    def _check_url(cls, v: Optional[str]) -> Optional[str]:
+        # The URL is embedded in the remote install command line, so only a
+        # plain scheme://host[:port][/path] is accepted (no quotes or spaces).
+        if v is None or not v.strip():
+            return None
+        v = v.strip().rstrip("/")
+        if not _URL_RE.match(v):
+            raise ValueError("vexor_url must look like https://host[:port][/path]")
+        return v
     logs: list[str] = Field(default_factory=lambda: ["/var/log"])
 
 
@@ -133,8 +149,34 @@ def get_script(agent: str = "vector", target: str = "linux") -> dict:
     raise HTTPException(404, "install script not packaged")
 
 
+def _primary_ip() -> str:
+    """Address of the interface used for the default route (no packet is sent)."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sk:
+            sk.connect(("192.0.2.1", 9))
+            return sk.getsockname()[0]
+    except OSError:
+        return ""
+
+
 def _public_url() -> str:
-    return os.environ.get("VEXOR_PUBLIC_URL", f"https://{socket.gethostname()}")
+    """Where agents should send logs: the configured public URL, else this
+    server's IP. The bare hostname is a last resort because managed hosts
+    often cannot resolve it."""
+    env = os.environ.get("VEXOR_PUBLIC_URL", "").strip()
+    if env:
+        return env.rstrip("/")
+    ip = _primary_ip()
+    return f"https://{ip}" if ip else f"https://{socket.gethostname()}"
+
+
+@router.get("/deploy-shipper/defaults", dependencies=[Depends(require_viewer)])
+def deploy_defaults() -> dict:
+    """Default Vexor URL that the deploy form pre-fills (operator may change it)."""
+    return {
+        "vexor_url": _public_url(),
+        "source": "configured" if os.environ.get("VEXOR_PUBLIC_URL", "").strip() else "ip",
+    }
 
 
 def _ssh_argv(host: str, port: int, user: str,
