@@ -53,18 +53,29 @@ elif command -v yum >/dev/null 2>&1; then PKG=yum
 elif command -v apt-get >/dev/null 2>&1; then PKG=apt
 fi
 
+# Vector's own repo setup (yum.vector.dev / apt.vector.dev). The old
+# repositories.timber.io host no longer resolves, and a leftover repo file
+# pointing at it makes every later dnf/apt run fail, so CSM_MIGRATE removes it.
+setup_vector_repo() {
+  curl -fsSL --retry 3 https://setup.vector.dev | sudo CSM_MIGRATE=true bash
+}
+
 install_vector() {
   if command -v vector >/dev/null 2>&1; then
+    if [ -e /etc/yum.repos.d/timber-vector.repo ] || [ -e /etc/apt/sources.list.d/timber-vector.list ]; then
+      echo "migrating the Vector package repo from repositories.timber.io"
+      setup_vector_repo
+    fi
     echo "vector already installed: $(vector --version | head -1)"
     return
   fi
   case "$PKG" in
     dnf|yum)
-      curl -1sLf 'https://repositories.timber.io/public/vector/cfg/setup/bash.rpm.sh' | sudo bash
+      setup_vector_repo
       sudo $PKG install -y vector
       ;;
     apt)
-      curl -1sLf 'https://repositories.timber.io/public/vector/cfg/setup/bash.deb.sh' | sudo bash
+      setup_vector_repo
       sudo apt-get install -y vector
       ;;
     *)

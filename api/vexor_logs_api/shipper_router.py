@@ -1,24 +1,31 @@
 """POST /api/v1/logs/deploy-shipper — remote install of vector / fluent-bit.
 
-This re-uses on-disk SSH host_credentials rows already managed by
-vexor-api (see ``app/services/credentials_router``). Output of the remote
-install script is captured and returned in-line; for a fancy streaming
-UI we'd hook this up to websockets later.
+This re-uses the host_credentials rows already managed by vexor-api (see
+``app/routers/credentials_router``). Linux hosts are installed over SSH;
+Windows hosts over SMB with the same pusher as the NSClient++ agent
+(``app/services/win_push.py``). Both run as streamed jobs so the GUI shows
+live progress.
 """
 from __future__ import annotations
 import asyncio
+import hashlib
+import json
 import logging
 import os
+import secrets
 import shlex
+import shutil
 import socket
 import subprocess
+import sys
 import time
+import urllib.request
 from app.services import jobs
 import tempfile
 from pathlib import Path
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 try:
@@ -100,7 +107,8 @@ def _ingest_token() -> str:
 
 class DeployIn(BaseModel):
     host: str
-    transport: Literal["ssh", "winrm"] = "ssh"
+    # "winrm" is kept for older clients and only returns manual instructions.
+    transport: Literal["ssh", "smb", "winrm"] = "ssh"
     credentials_id: Optional[int] = None
     username: Optional[str] = None
     port: int = 22
@@ -187,9 +195,174 @@ def _ssh_run(host: str, port: int, user: str,
         return 124, "", f"timeout after {timeout}s"
 
 
+# ---------------------------------------------------------------------------
+# Windows over SMB
+#
+# The installer and its packages are uploaded from this server, so Windows
+# hosts need no internet access, only TCP 445 from Vexor and HTTPS back to it.
+# Keep VECTOR_WIN_VERSION and the checksums in sync with $VectorVersion,
+# $VectorSha256 and $NssmSha256 in scripts/install-windows-agent.ps1; CI
+# compares them.
+# ---------------------------------------------------------------------------
+VECTOR_WIN_VERSION = "0.62.0"
+_VECTOR_WIN_ZIP = f"vector-{VECTOR_WIN_VERSION}-x86_64-pc-windows-msvc.zip"
+_WIN_PACKAGES = (
+    (
+        _VECTOR_WIN_ZIP,
+        f"https://github.com/vectordotdev/vector/releases/download/v{VECTOR_WIN_VERSION}/{_VECTOR_WIN_ZIP}",
+        "163b4d0982e2055a4637f3ea10ce83e1c7bad0330d86827a1194cb3907dd7d6d",
+    ),
+    (
+        "nssm-2.24.zip",
+        "https://nssm.cc/release/nssm-2.24.zip",
+        "727d1e42275c605e0f04aba98095c38a8e1e46def453cdffce42869428aa6743",
+    ),
+)
+_WIN_PKG_CACHE = Path("/var/lib/vexor/windows/logshipper")
+_WIN_DEFAULT_LOGS = ["Application", "System", "Security"]
+
+
+def _sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _ensure_win_package(name: str, url: str, sha256: str) -> Optional[Path]:
+    """Return a cached, checksum-verified package, downloading it once.
+
+    Failure is not fatal: the installer downloads the package itself when it
+    is not uploaded, which works for hosts that do have internet access.
+    """
+    dest = _WIN_PKG_CACHE / name
+    if dest.is_file() and _sha256(dest) == sha256:
+        return dest
+    part = dest.with_name(dest.name + ".part")
+    try:
+        _WIN_PKG_CACHE.mkdir(parents=True, exist_ok=True)
+        with urllib.request.urlopen(url, timeout=120) as resp, open(part, "wb") as fh:
+            shutil.copyfileobj(resp, fh)
+        if _sha256(part) != sha256:
+            log.warning("checksum mismatch for %s from %s; not cached", name, url)
+            part.unlink(missing_ok=True)
+            return None
+        os.replace(part, dest)
+        return dest
+    except Exception as exc:  # noqa: BLE001 - offline server, proxy, read-only fs
+        log.warning("could not cache %s (%s); the host will download it", name, exc)
+        try:
+            part.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return None
+
+
+def _windows_logs(logs: list[str]) -> list[str]:
+    """Event channels / file globs for Windows.
+
+    The form defaults to /var/log, which means nothing on Windows; fall back to
+    the standard event logs. ';' separates entries in the deploy environment.
+    """
+    out = [s.strip() for s in logs if s and s.strip() and not s.strip().startswith("/")]
+    bad = [s for s in out if any(c in s for c in ';"\r\n')]
+    if bad:
+        raise HTTPException(400, f"invalid log source: {bad[0]!r}")
+    return out or list(_WIN_DEFAULT_LOGS)
+
+
+async def _deploy_smb(body: DeployIn, request: Request) -> dict:
+    """Install Vector on a Windows host the same way the NSClient++ agent is pushed."""
+    try:
+        from app.routers.nrpe_bootstrap_router import _vexor_base_url  # type: ignore
+        from app.routers.windows_agent_router import (  # type: ignore
+            _SAFE_TARGET,
+            _sweep_stale_push_temps,
+            _win_push_script,
+        )
+        from app.services.crypto import decrypt  # type: ignore
+    except Exception as exc:  # pragma: no cover - only without vexor-api
+        raise HTTPException(500, f"Windows push is not available on this server: {exc}")
+
+    if body.agent != "vector":
+        raise HTTPException(400, "Only Vector is supported on Windows.")
+    token = (body.token or "").strip() or _ingest_token()
+    if not token:
+        raise HTTPException(
+            400, "No ingest token yet. Generate one first, otherwise the shipper cannot send logs."
+        )
+
+    target = body.host
+    cred_id = body.credentials_id
+    row = await asyncio.to_thread(
+        _db_query_one, "SELECT address, credential_id FROM hosts WHERE name=%(n)s", {"n": body.host}
+    )
+    if row:
+        target = row.get("address") or target
+        cred_id = cred_id or row.get("credential_id")
+    if not _SAFE_TARGET.match(target or ""):
+        raise HTTPException(400, f"invalid target: {target!r}")
+    if not cred_id:
+        raise HTTPException(400, "Choose a Windows admin credential.")
+    cred = await asyncio.to_thread(
+        _db_query_one, "SELECT * FROM host_credentials WHERE id=%(i)s", {"i": cred_id}
+    )
+    if not cred:
+        raise HTTPException(404, "credential not found")
+    password = decrypt(cred.get("password_enc")) if cred.get("password_enc") else ""
+    username = (cred.get("username") or "").strip()
+    if not password or not username:
+        raise HTTPException(400, "The credential needs a username and password for SMB push.")
+    if not _win_push_script().is_file():
+        raise HTTPException(500, "win_push.py not installed on this server")
+
+    try:
+        script = get_script("vector", "windows")["path"]
+    except HTTPException:
+        raise HTTPException(500, "install-windows-agent.ps1 not packaged")
+    files = [{"local": script, "remote": "install-windows-agent.ps1"}]
+    for name, url, sha in _WIN_PACKAGES:
+        cached = await asyncio.to_thread(_ensure_win_package, name, url, sha)
+        if cached:
+            files.append({"local": str(cached), "remote": name})
+
+    cfg = {
+        "targets": [target],
+        "username": username,
+        "domain": (cred.get("domain") or "").strip(),
+        "concurrency": 1,
+        "timeout": 900,
+        "remote_subdir": "vexor-logs-" + secrets.token_hex(8),
+        "entry": "install-windows-agent.ps1",
+        "files": files,
+        "env": {
+            "VEXOR_URL": (body.vexor_url or os.environ.get("VEXOR_PUBLIC_URL")
+                          or _vexor_base_url(request)).rstrip("/"),
+            "VEXOR_LOG_TOKEN": token,
+            "VEXOR_LOG_SOURCES": ";".join(_windows_logs(body.logs)),
+            "VEXOR_LOG_HOST": body.host,
+        },
+    }
+    _sweep_stale_push_temps()
+    # The vexor-winpush- prefix lets the sweep remove it if the job never ends.
+    fd, cfg_path = tempfile.mkstemp(prefix="vexor-winpush-", suffix=".json")
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        json.dump(cfg, fh)
+    job_id = jobs.start_local(
+        [(f"Installing log shipper on {target}",
+          [sys.executable, str(_win_push_script()), cfg_path])],
+        env={**os.environ, "VEXOR_SMB_PASSWORD": password},
+        cleanup_paths=[cfg_path],
+    )
+    return {"ok": True, "job_id": job_id, "host": target, "user": username, "agent": "vector"}
+
+
 @router.post("/deploy-shipper")
-async def deploy(body: DeployIn, _=Depends(require_admin)) -> dict:
+async def deploy(body: DeployIn, request: Request, _=Depends(require_admin)) -> dict:
     _decrypted_key_path = None
+    if body.transport == "smb":
+        return await _deploy_smb(body, request)
     if body.transport == "winrm":
         target = "windows"
         url = body.vexor_url or _public_url()

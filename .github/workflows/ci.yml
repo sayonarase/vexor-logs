@@ -45,6 +45,28 @@ jobs:
           done < <(find . -name '*.sh' -not -path './ui/node_modules/*' -print0)
           exit $fail
 
+  windows-pins:
+    name: Windows installer pins match the API
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Compare Vector version and checksums
+        # The API uploads cached packages that the installer verifies with its
+        # own pinned checksums; if they drift, every GUI push re-downloads or fails.
+        run: |
+          ps1=scripts/install-windows-agent.ps1
+          py=api/vexor_logs_api/shipper_router.py
+          cmp -s "$ps1" rpm/SOURCES/install-windows-agent.ps1 || { echo "rpm/SOURCES copy of $ps1 differs"; exit 1; }
+          fail=0
+          v=$(sed -n 's/^\$VectorVersion *= *"\(.*\)".*/\1/p' "$ps1")
+          grep -q "^VECTOR_WIN_VERSION = \"$v\"" "$py" || { echo "VECTOR_WIN_VERSION != $v"; fail=1; }
+          for var in VectorSha256 NssmSha256; do
+            sha=$(sed -n "s/^\\\$$var *= *\"\(.*\)\".*/\\1/p" "$ps1")
+            [ -n "$sha" ] && grep -q "\"$sha\"" "$py" || { echo "$var ($sha) missing in $py"; fail=1; }
+          done
+          exit $fail
+
   build-inputs:
     name: units the build actually installs
     runs-on: ubuntu-latest

@@ -6,7 +6,7 @@ AutoProv: no
 
 Name:           vexor-logs
 Version:        0.1.0
-Release:        41%{?dist}
+Release:        42%{?dist}
 Summary:        Vexor Logs server-side glue (API plugin + alert evaluator)
 License:        Apache-2.0
 URL:            https://github.com/sayonarase/vexor-logs
@@ -40,7 +40,7 @@ Source25:       92-vexor-syslog-relay.rules
 
 Requires:       vexor-victorialogs
 Requires:       rsyslog
-Requires:       vexor-api >= 0.1.0-288
+Requires:       vexor-api >= 0.1.0-379
 Requires:       python3
 
 %description
@@ -198,6 +198,17 @@ systemctl try-restart vexor-api.service 2>/dev/null || :
 /etc/polkit-1/rules.d/92-vexor-syslog-relay.rules
 
 %changelog
+* Fri Dec 04 2026 Vexor <support@vexormon.com> - 0.1.0-42
+- Log shipper GUI deploy to Windows over SMB, reusing the NSClient++ push
+  (ADMIN$ + Task Scheduler as SYSTEM). Vector and NSSM are cached on the
+  server and uploaded, so hosts need no internet access.
+- Windows installer: Vector 0.55.0 -> 0.62.0 from GitHub releases (the old
+  packages.timber.io URL is gone), SHA-256 verified, upgrades on re-run,
+  TLS 1.2, settings from the environment, event channels containing '/'.
+- Linux installer: Vector repo via setup.vector.dev (repositories.timber.io
+  no longer resolves); removes the dead timber repo on existing hosts.
+- Requires vexor-api >= 0.1.0-379 (win_push helpers).
+
 * Mon Nov 16 2026 Vexor <support@vexormon.com> - 0.1.0-41
 - Enable vexor-log-alerts-evaluator in %%post (EL default-disable preset
   left it disabled after a reboot); restart it on upgrade.
