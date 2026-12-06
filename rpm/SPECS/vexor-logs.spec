@@ -6,7 +6,7 @@ AutoProv: no
 
 Name:           vexor-logs
 Version:        0.1.0
-Release:        44%{?dist}
+Release:        46%{?dist}
 Summary:        Vexor Logs server-side glue (API plugin + alert evaluator)
 License:        Apache-2.0
 URL:            https://github.com/sayonarase/vexor-logs
@@ -40,7 +40,7 @@ Source25:       92-vexor-syslog-relay.rules
 
 Requires:       vexor-victorialogs
 Requires:       rsyslog
-Requires:       vexor-api >= 0.1.0-379
+Requires:       vexor-api >= 0.1.0-388
 Requires:       python3
 
 %description
@@ -198,6 +198,17 @@ systemctl try-restart vexor-api.service 2>/dev/null || :
 /etc/polkit-1/rules.d/92-vexor-syslog-relay.rules
 
 %changelog
+* Sun Dec 06 2026 Vexor <dev@vexormon.com> - 0.1.0-46
+- SSH log shipper deploy falls back to the server ingest token like the SMB
+  path (agents installed without an explicit token got 401 from the gateway).
+- install-linux-agent.sh works on minimal hosts: no sudo needed as root,
+  hostname falls back to uname -n.
+
+* Sun Dec 06 2026 Vexor <dev@vexormon.com> - 0.1.0-45
+- Log shipper deploys accept route (run from a poller) and data_path
+  (send via the poller gateway or directly to the master); deployments
+  are recorded so they can be switched later. Requires vexor-api >= 0.1.0-387.
+
 * Fri Dec 04 2026 Vexor <dev@vexormon.com> - 0.1.0-44
 - Windows log shipper: Vector 0.62.0 -> 0.63.0 (sha256 from upstream SHA256SUMS);
   existing agents upgrade on redeploy

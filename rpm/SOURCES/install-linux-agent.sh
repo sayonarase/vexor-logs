@@ -39,12 +39,18 @@ fi
 # Host label used in VictoriaLogs. Prefer the Vexor host name passed by
 # the deploy (so logs match the host as Vexor knows it); fall back to the
 # box's own hostname. Baked at install time.
-EFFECTIVE_HOST="${HOST_NAME:-$(hostname)}"
+EFFECTIVE_HOST="${HOST_NAME:-$(hostname 2>/dev/null || uname -n)}"
 
 # Extract host:port for the VictoriaLogs JSON push endpoint.
 # We assume the Vexor reverse-proxy forwards /api/v1/logs/push -> VictoriaLogs.
 VEXOR_HOST="$(echo "$URL" | sed -E 's#^https?://##; s#/.*##')"
-echo "+ Installing $AGENT on $(hostname) shipping to $URL"
+# Minimal hosts (containers) run us as root without sudo installed.
+if ! command -v sudo >/dev/null 2>&1; then
+  [ "$(id -u)" = 0 ] || { echo "sudo is required when not running as root" >&2; exit 1; }
+  sudo() { env "$@"; }
+fi
+
+echo "+ Installing $AGENT on $EFFECTIVE_HOST shipping to $URL"
 
 # ---- Detect package manager ------------------------------------------------
 PKG=""

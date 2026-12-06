@@ -119,6 +119,11 @@ class DeployIn(BaseModel):
     agent: Literal["vector", "fluentbit"] = "vector"
     vexor_url: Optional[str] = None
     token: str = ""
+    # Where the install runs (master | auto | poller:<id>) and where the
+    # shipper sends logs (auto | direct | poller). An explicit vexor_url wins
+    # over data_path.
+    route: str = "auto"
+    data_path: str = "auto"
 
     @field_validator("vexor_url")
     @classmethod
@@ -314,6 +319,39 @@ def _windows_logs(logs: list[str]) -> list[str]:
     return out or list(_WIN_DEFAULT_LOGS)
 
 
+async def _route(body: DeployIn, targets: list[str], master_url: str, need: str = "") -> dict:
+    """Poller to run on + URL the shipper sends to (see app.services.poller_relay)."""
+    try:
+        from app.database import async_session  # type: ignore
+        from app.services import poller_relay as pr  # type: ignore
+    except Exception:  # pragma: no cover - only without vexor-api
+        return {"poller": None, "poller_id": None, "url": body.vexor_url or master_url,
+                "route": "master"}
+    async with async_session() as db:
+        poller = await pr.resolve_route(db, targets, body.route, need=need or pr.FEATURE_RELAY)
+        url, _ = await pr.data_url(db, targets, master_url.rstrip("/"), poller, body.data_path)
+    return {
+        "poller": poller,
+        "poller_id": poller["id"] if poller else None,
+        "url": (body.vexor_url or url).rstrip("/"),
+        "route": f"poller:{poller['id']}" if poller else "master",
+    }
+
+
+async def _record(kind: str, body: DeployIn, rp: dict, job_id: str) -> None:
+    try:
+        from app.database import async_session  # type: ignore
+        from app.services import poller_relay as pr  # type: ignore
+    except Exception:  # pragma: no cover
+        return
+    params = body.model_dump(
+        include={"transport", "credentials_id", "username", "port", "agent", "logs"}
+    )
+    async with async_session() as db:
+        await pr.record(db, kind, [body.host], params, route=rp["route"], data=rp["url"],
+                        poller=rp["poller"], job_id=job_id)
+
+
 async def _deploy_smb(body: DeployIn, request: Request) -> dict:
     """Install Vector on a Windows host the same way the NSClient++ agent is pushed."""
     try:
@@ -369,6 +407,10 @@ async def _deploy_smb(body: DeployIn, request: Request) -> dict:
         if cached:
             files.append({"local": str(cached), "remote": name})
 
+    rp = await _route(
+        body, [body.host],
+        os.environ.get("VEXOR_PUBLIC_URL") or _vexor_base_url(request), need="deploy-smb",
+    )
     cfg = {
         "targets": [target],
         "username": username,
@@ -379,8 +421,7 @@ async def _deploy_smb(body: DeployIn, request: Request) -> dict:
         "entry": "install-windows-agent.ps1",
         "files": files,
         "env": {
-            "VEXOR_URL": (body.vexor_url or os.environ.get("VEXOR_PUBLIC_URL")
-                          or _vexor_base_url(request)).rstrip("/"),
+            "VEXOR_URL": rp["url"],
             "VEXOR_LOG_TOKEN": token,
             "VEXOR_LOG_SOURCES": ";".join(_windows_logs(body.logs)),
             "VEXOR_LOG_HOST": body.host,
@@ -396,8 +437,11 @@ async def _deploy_smb(body: DeployIn, request: Request) -> dict:
           [sys.executable, str(_win_push_script()), cfg_path])],
         env={**os.environ, "VEXOR_SMB_PASSWORD": password},
         cleanup_paths=[cfg_path],
+        poller_id=rp["poller_id"],
     )
-    return {"ok": True, "job_id": job_id, "host": target, "user": username, "agent": "vector"}
+    await _record("logs-smb", body, rp, job_id)
+    return {"ok": True, "job_id": job_id, "host": target, "user": username, "agent": "vector",
+            "route": rp["route"], "vexor_url": rp["url"]}
 
 
 @router.post("/deploy-shipper")
@@ -502,9 +546,14 @@ async def deploy(body: DeployIn, request: Request, _=Depends(require_admin)) -> 
             scr = get_script("vector", "linux")["content"]
         except HTTPException:
             raise HTTPException(500, "install-linux-agent.sh not packaged")
-        url = body.vexor_url or _public_url()
+        token = (body.token or "").strip() or _ingest_token()
+        if not token:
+            raise HTTPException(
+                400, "No ingest token yet. Generate one first, otherwise the shipper cannot send logs.")
+        rp = await _route(body, [body.host], _public_url())
+        url = rp["url"]
         args = [f"--vexor-url {shlex.quote(url)}",
-            f"--token {shlex.quote(body.token)}",
+            f"--token {shlex.quote(token)}",
             f"--agent {shlex.quote(body.agent)}",
             f"--host-name {shlex.quote(body.host)}"]
         for l in body.logs:
@@ -526,19 +575,37 @@ async def deploy(body: DeployIn, request: Request, _=Depends(require_admin)) -> 
         job_id = jobs.start_local(
             [(f"Installing log shipper on {target_host}", args)],
             env=env, stdin=stdin_payload, cleanup_paths=cleanup,
+            poller_id=rp["poller_id"],
         )
         _decrypted_key_path = None  # ownership transferred to the streamed job
+        await _record("logs-ssh", body, rp, job_id)
         return {
             "ok": True,
             "job_id": job_id,
             "host": target_host,
             "user": user,
             "agent": body.agent,
+            "route": rp["route"],
+            "vexor_url": url,
         }
     finally:
         if _decrypted_key_path:
             try: os.unlink(_decrypted_key_path)
             except Exception: pass
+
+
+async def _redeploy_logs(db, request, principal, target, params, route, data_path):
+    body = DeployIn(host=target, route=route, data_path=data_path, token=_ingest_token(), **params)
+    return (await deploy(body, request))["job_id"]
+
+
+try:
+    from app.services import poller_relay as _pr  # type: ignore
+
+    _pr.register_redeployer("logs-ssh", _redeploy_logs)
+    _pr.register_redeployer("logs-smb", _redeploy_logs)
+except Exception:  # pragma: no cover - only without vexor-api
+    pass
 
 from fastapi.responses import PlainTextResponse, Response
 
