@@ -6,6 +6,10 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Least privilege: jobs only get read access unless they ask for more.
+permissions:
+  contents: read
+
 jobs:
   syntax:
     name: python syntax
