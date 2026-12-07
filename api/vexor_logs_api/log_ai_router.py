@@ -1,7 +1,7 @@
 """AI-assisted log analysis.
 
 Sends a sample of the operator's current log view to the system-wide LLM
-provider (configured under Settings -> System -> External AI) and returns a
+provider (configured under Settings -> AI providers) and returns a
 concise SRE-style triage. There are no per-user keys: the single provider/API
 key configured by an admin is shared by everyone, exactly like the rest of the
 LLM integration.
@@ -15,14 +15,17 @@ from pydantic import BaseModel, Field
 
 from . import _client
 
-try:  # auth is provided by the host vexor-api process
-    from app.services.auth import require_operator  # type: ignore
+try:  # AI permissions are provided by the host vexor-api process
+    from app.services.llm_access import require_ai  # type: ignore
 except Exception:  # pragma: no cover - standalone import
-    def require_operator():  # type: ignore
-        return None
+    def require_ai(cap):  # type: ignore
+        def _dep():
+            return None
+        return _dep
 
 try:  # reuse the core LLM dispatcher + DB session
     from app.routers.llm_router import _generate as _llm_generate  # type: ignore
+    from app.routers.llm_router import logs_cloud_denial as _logs_cloud_denial  # type: ignore
     from app.database import get_db as _get_db  # type: ignore
     _LLM_OK = True
 except Exception:  # pragma: no cover - logs plugin imported without core
@@ -84,10 +87,19 @@ def _fmt_row(row: dict) -> str:
 
 
 @router.post("/ai-analyze")
-async def ai_analyze(body: AnalyzeReq, db=Depends(_get_db), _=Depends(require_operator)):
-    """Summarise / triage the supplied log query with the configured LLM."""
+async def ai_analyze(body: AnalyzeReq, db=Depends(_get_db), principal=Depends(require_ai("logs"))):
+    """Summarise / triage the supplied log query with the configured LLM.
+
+    Needs the AI permissions 'logs' and 'chat' (Settings -> AI providers ->
+    Permissions); cloud providers additionally need the admin's log opt-in.
+    """
     if not _LLM_OK:
         raise HTTPException(503, "AI analysis is unavailable on this server build")
+    if "chat" not in getattr(principal, "ai_caps", {"chat"}):
+        raise HTTPException(403, "AI permission 'chat' required")
+    denial = await _logs_cloud_denial(db)
+    if denial:
+        raise HTTPException(403, denial)
     limit = max(1, min(body.limit, _MAX_LINES))
     try:
         rows = _client.query(body.query or "*", limit=limit, start=body.start, end=body.end)

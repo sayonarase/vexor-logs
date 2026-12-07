@@ -6,7 +6,7 @@ AutoProv: no
 
 Name:           vexor-logs
 Version:        0.1.0
-Release:        46%{?dist}
+Release:        47%{?dist}
 Summary:        Vexor Logs server-side glue (API plugin + alert evaluator)
 License:        Apache-2.0
 URL:            https://github.com/sayonarase/vexor-logs
@@ -198,6 +198,10 @@ systemctl try-restart vexor-api.service 2>/dev/null || :
 /etc/polkit-1/rules.d/92-vexor-syslog-relay.rules
 
 %changelog
+* Tue Dec 08 2026 Vexor <dev@vexormon.com> - 0.1.0-47
+- AI log analysis requires the AI chat+logs permissions and, for cloud
+  providers, the logs_to_cloud opt-in.
+
 * Sun Dec 06 2026 Vexor <dev@vexormon.com> - 0.1.0-46
 - SSH log shipper deploy falls back to the server ingest token like the SMB
   path (agents installed without an explicit token got 401 from the gateway).
