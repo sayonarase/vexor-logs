@@ -1,4 +1,4 @@
-%global vl_version 1.55.0
+%global vl_version 1.56.0
 %define _build_id_links none
 %global __os_install_post %{nil}
 %global debug_package %{nil}
@@ -84,6 +84,11 @@ systemctl start vexor-victorialogs.service 2>/dev/null || :
 %dir /etc/vexor/logs
 
 %changelog
+* Sat Dec 12 2026 Vexor <build@vexormon.com> - 1.56.0-1
+- Update VictoriaLogs to 1.56.0 (security: Go 1.27.5 runtime) with faster
+  rare-value searches. Tarball sha256 checked against the upstream release
+  checksums.
+
 * Sat Nov 28 2026 Vexor <build@vexormon.com> - 1.55.0-1
 - Update VictoriaLogs to 1.55.0: a shared memory limit for concurrent heavy
   queries (fail the query instead of risking an OOM crash) and slow-query
