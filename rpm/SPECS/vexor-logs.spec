@@ -6,7 +6,7 @@ AutoProv: no
 
 Name:           vexor-logs
 Version:        0.1.0
-Release:        47%{?dist}
+Release:        48%{?dist}
 Summary:        Vexor Logs server-side glue (API plugin + alert evaluator)
 License:        Apache-2.0
 URL:            https://github.com/sayonarase/vexor-logs
@@ -198,6 +198,10 @@ systemctl try-restart vexor-api.service 2>/dev/null || :
 /etc/polkit-1/rules.d/92-vexor-syslog-relay.rules
 
 %changelog
+* Wed Dec 16 2026 Vexor <dev@vexormon.com> - 0.1.0-48
+- Windows log shipper: Vector 0.63.0 -> 0.64.0 (sha256 from upstream SHA256SUMS);
+  existing agents upgrade on redeploy
+
 * Tue Dec 08 2026 Vexor <dev@vexormon.com> - 0.1.0-47
 - AI log analysis requires the AI chat+logs permissions and, for cloud
   providers, the logs_to_cloud opt-in.

@@ -57,8 +57,8 @@ $EffectiveHost = if ([string]::IsNullOrWhiteSpace($HostName)) { $env:COMPUTERNAM
 
 # Keep in sync with VECTOR_WIN_VERSION / _WIN_PACKAGES in
 # api/vexor_logs_api/shipper_router.py (CI compares them).
-$VectorVersion = "0.63.0"
-$VectorSha256  = "f424d0f40a951020b962e6a401775c16ebef79a97f5516e96d63ab122c8857d4"
+$VectorVersion = "0.64.0"
+$VectorSha256  = "2f15d4b588d7e829bcfca3c3a249ad99051dea35e334f7a60e3b11f2c1905639"
 $NssmSha256    = "727d1e42275c605e0f04aba98095c38a8e1e46def453cdffce42869428aa6743"
 $ScriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path }
 $InstallDir = "C:\Program Files\Vexor\vector"

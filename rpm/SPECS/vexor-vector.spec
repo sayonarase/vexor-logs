@@ -5,7 +5,7 @@ AutoReq: no
 AutoProv: no
 
 Name:           vexor-vector
-Version:        0.63.0
+Version:        0.64.0
 Release:        1%{?dist}
 Summary:        Vector agent packaged with Vexor Logs defaults
 License:        MPL-2.0
@@ -109,6 +109,13 @@ fi
 /usr/lib/systemd/system/vexor-vector.service
 
 %changelog
+* Wed Dec 16 2026 Vexor <build@vexormon.com> - 0.64.0-1
+- Update Vector to 0.64.0 (vexor-rpm#39). Breaking changes (boolean shorthand
+  for healthcheck/acknowledgements, legacy source acknowledgements, legacy
+  counters, new repo signing key) do not affect Vexor's configs. Fixes disk
+  buffer stalls, socket/HTTP reconnects and an internal-metrics memory leak.
+  Tarball sha256 checked against upstream SHA256SUMS.
+
 * Fri Dec 04 2026 Vexor <build@vexormon.com> - 0.63.0-1
 - Update Vector to 0.63.0 (vexor-rpm#31). The security change only touches the
   kubernetes_logs CA handling and the breaking change only VRL on metric
