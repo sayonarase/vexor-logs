@@ -1,4 +1,4 @@
-%global vl_version 1.56.0
+%global vl_version 1.57.0
 %define _build_id_links none
 %global __os_install_post %{nil}
 %global debug_package %{nil}
@@ -84,6 +84,13 @@ systemctl start vexor-victorialogs.service 2>/dev/null || :
 %dir /etc/vexor/logs
 
 %changelog
+* Sat Dec 26 2026 Vexor <build@vexormon.com> - 1.57.0-1
+- Update VictoriaLogs to 1.57.0 (vexor-rpm#43, security GHSA-xf94-7395-3395):
+  state-changing endpoints reject cross-origin browser requests and
+  /delete/stop_task requires POST. Vexor only calls /delete/run_task, via
+  server-side POST, so nothing changes. Tarball sha256 checked against the
+  upstream release checksums.
+
 * Sat Dec 12 2026 Vexor <build@vexormon.com> - 1.56.0-1
 - Update VictoriaLogs to 1.56.0 (security: Go 1.27.5 runtime) with faster
   rare-value searches. Tarball sha256 checked against the upstream release
