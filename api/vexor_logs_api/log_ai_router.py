@@ -1,7 +1,7 @@
 """AI-assisted log analysis.
 
 Sends a sample of the operator's current log view to the system-wide LLM
-provider (configured under Settings -> AI providers) and returns a
+provider (configured under Administer -> Platform -> AI providers) and returns a
 concise SRE-style triage. There are no per-user keys: the single provider/API
 key configured by an admin is shared by everyone, exactly like the rest of the
 LLM integration.
@@ -90,8 +90,8 @@ def _fmt_row(row: dict) -> str:
 async def ai_analyze(body: AnalyzeReq, db=Depends(_get_db), principal=Depends(require_ai("logs"))):
     """Summarise / triage the supplied log query with the configured LLM.
 
-    Needs the AI permissions 'logs' and 'chat' (Settings -> AI providers ->
-    Permissions); cloud providers additionally need the admin's log opt-in.
+    Needs the AI permissions 'logs' and 'chat' (Administer -> Platform -> AI providers ->
+    AI permissions); cloud providers additionally need the admin's log opt-in.
     """
     if not _LLM_OK:
         raise HTTPException(503, "AI analysis is unavailable on this server build")
