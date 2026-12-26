@@ -204,6 +204,9 @@ def _dispatch(rule: LogAlertRule, count: int, sample_rows: list,
         "output":      output or summary,
         "long_output": "\n".join(sample_lines),
         "attempt":     1,
+        # "Notify to" contact group: its members get the alert in addition to
+        # matching policies (or alone, via the default channels, if none match).
+        "contact_group": (getattr(rule, "notify_to", None) or "").strip(),
     }
     headers = {"Content-Type": "application/json"}
     token = _notify_token()
