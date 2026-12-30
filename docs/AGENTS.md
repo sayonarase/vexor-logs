@@ -123,7 +123,7 @@ Only available via the manual download from
 ## GUI deploy (recommended for many hosts)
 
 For administrators with SSH or WinRM access already configured in
-**Settings → Credentials**, the Vexor UI has a **Logs › Shippers** page
+**Administer → Secrets & credentials → Credentials**, the Vexor UI has a **Logs › Log shippers** page
 that:
 
 * Lists every host known to Vexor with their last-seen state.

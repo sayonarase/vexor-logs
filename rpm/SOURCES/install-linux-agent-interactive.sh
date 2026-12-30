@@ -10,7 +10,7 @@ DEFAULT_AGENT="${VEXOR_AGENT:-vector}"
 read -rp "Vexor server URL [${DEFAULT_URL:-https://vexor.example.com}]: " URL
 URL="${URL:-${DEFAULT_URL:-https://vexor.example.com}}"
 
-read -rp "Bootstrap token (from GUI: Logs > Shippers) [${DEFAULT_TOKEN}]: " TOKEN
+read -rp "Bootstrap token (from GUI: Logs > Log shippers) [${DEFAULT_TOKEN}]: " TOKEN
 TOKEN="${TOKEN:-$DEFAULT_TOKEN}"
 
 read -rp "Agent (vector / fluentbit) [${DEFAULT_AGENT}]: " AGENT

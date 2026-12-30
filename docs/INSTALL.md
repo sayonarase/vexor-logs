@@ -53,5 +53,5 @@ existing Vexor reverse-proxy.
 ## Detailed agent setup
 
 For per-platform agent installation (Linux + Windows), GUI-driven
-deployment via *Logs › Shippers*, manual install templates and ingest
+deployment via *Logs › Log shippers*, manual install templates and ingest
 verification, see [AGENTS.md](AGENTS.md).

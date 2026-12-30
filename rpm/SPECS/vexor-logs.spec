@@ -6,7 +6,7 @@ AutoProv: no
 
 Name:           vexor-logs
 Version:        0.1.0
-Release:        49%{?dist}
+Release:        50%{?dist}
 Summary:        Vexor Logs server-side glue (API plugin + alert evaluator)
 License:        Apache-2.0
 URL:            https://github.com/sayonarase/vexor-logs
@@ -198,6 +198,9 @@ systemctl try-restart vexor-api.service 2>/dev/null || :
 /etc/polkit-1/rules.d/92-vexor-syslog-relay.rules
 
 %changelog
+* Wed Dec 30 2026 Vexor Build <build@vexormon.com> - 0.1.0-50
+- Interactive agent installers point to Logs > Log shippers
+
 * Sat Dec 26 2026 Vexor Build <build@vexormon.com> - 0.1.0-49
 - Log alerts route to the chosen contact group
 
